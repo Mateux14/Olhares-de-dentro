@@ -1,0 +1,8 @@
+services:
+  - type: web
+    name: olhares-de-dentro
+    runtime: go
+    plan: free
+    buildCommand: go build -tags web -o app .
+    startCommand: ./app
+    healthCheckPath: /api/online
