@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Olhares de dentro: A arte de ser quem somos</title>
+<link rel="artifact-thumbnail" href="thumb.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#1c1a17; --paper:#f6f3ee; --muted:#8a837a; --accent:#a4552d;
+    --glass:rgba(24,22,20,.72); --line:rgba(255,255,255,.14);
+    --serif:"Cormorant Garamond", Georgia, "Times New Roman", serif;
+    --sans:Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#d9d4cc;font-family:var(--sans);color:var(--ink);
+    -webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;overscroll-behavior:none}
+  #cena{position:fixed;inset:0;display:block;width:100%;height:100%;outline:none;cursor:grab}
+  #cena,#joy,#barra,#mapa{touch-action:none}
+  #cena.arrastando{cursor:grabbing}
+  #cena.sobreObra{cursor:pointer}
+  button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+
+  /* ---------- HUD ---------- */
+  .vidro{background:var(--glass);color:#f4efe8;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line)}
+  #topo{position:fixed;left:16px;top:16px;padding:10px 16px;border-radius:12px;max-width:min(60vw,420px);pointer-events:none}
+  #topo .sala{font-family:var(--serif);font-size:22px;line-height:1.1;font-weight:600}
+  #topo .faixa{font-size:11px;letter-spacing:.14em;text-transform:uppercase;opacity:.7;margin-top:3px}
+  #mapa{position:fixed;right:16px;top:16px;border-radius:12px;padding:6px;cursor:pointer}
+  #mapa canvas{display:block;width:150px;height:auto}
+  #mapa .dica{font-size:10px;letter-spacing:.08em;text-align:center;opacity:.6;margin-top:2px}
+
+  #barra{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;gap:4px;padding:6px;border-radius:999px;align-items:center}
+  #barra button{height:42px;min-width:42px;padding:0 14px;border-radius:999px;display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500;white-space:nowrap}
+  #barra button:hover{background:rgba(255,255,255,.12)}
+  #barra button.ativo{background:#f4efe8;color:var(--ink)}
+  #barra svg{width:18px;height:18px;flex:none}
+  #barra .sep{width:1px;height:24px;background:var(--line);margin:0 2px}
+
+  #foco{position:fixed;left:50%;bottom:78px;transform:translate(-50%,10px);opacity:0;pointer-events:none;
+    transition:opacity .25s, transform .25s;border-radius:14px;padding:10px 10px 10px 16px;display:flex;align-items:center;gap:14px;max-width:min(92vw,560px)}
+  #foco.visivel{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+  #foco .num{font-size:11px;letter-spacing:.14em;opacity:.65}
+  #foco .tit{font-family:var(--serif);font-size:20px;font-weight:600;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #foco .aut{font-size:13px;opacity:.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #foco .txt{min-width:0}
+  #foco button{background:#f4efe8;color:var(--ink);border-radius:10px;padding:10px 14px;font-weight:600;font-size:13px;white-space:nowrap}
+
+  /* ---------- Joystick (toque) ---------- */
+  #joy{position:fixed;left:22px;bottom:90px;width:118px;height:118px;border-radius:50%;display:none;
+    background:rgba(24,22,20,.28);border:1px solid rgba(255,255,255,.35);touch-action:none}
+  #joy i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;
+    background:rgba(246,243,238,.85);box-shadow:0 2px 10px rgba(0,0,0,.25)}
+  body.toque #joy{display:block}
+  @media (max-width:760px){ body.toque #joy{bottom:178px;left:16px;width:104px;height:104px} body.toque #joy i{width:46px;height:46px;margin:-23px 0 0 -23px} }
+
+  /* ---------- Escurecer (transição) ---------- */
+  #fade{position:fixed;inset:0;background:#141210;opacity:0;pointer-events:none}
+
+  /* ---------- Telas ---------- */
+  .tela{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:20px;z-index:10}
+  .tela.aberta{display:flex}
+  .fundo{position:absolute;inset:0;background:rgba(20,18,16,.55);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+
+  #entrada{background:radial-gradient(ellipse at 50% 30%, #f8f5f0 0%, #e7e1d8 70%, #d8d1c6 100%)}
+  #entrada .cartao{position:relative;max-width:620px;width:100%;text-align:center}
+  #entrada .selo{font-size:11px;letter-spacing:.32em;text-transform:uppercase;color:var(--accent);font-weight:600}
+  #entrada h1{font-family:var(--serif);font-weight:500;font-size:clamp(40px,8vw,72px);line-height:1;margin:14px 0 10px;letter-spacing:-.01em}
+  #entrada .sub{font-family:var(--serif);font-style:italic;font-size:clamp(18px,3.4vw,24px);color:#4a453f}
+  #entrada .esc{font-size:14px;letter-spacing:.02em;color:#6f675e;margin-top:18px;line-height:1.5}
+  #entrada .apr{max-width:440px;margin:14px auto 0;color:#8a837a;line-height:1.5;font-size:13px;font-style:italic}
+  #entrada .linha{width:56px;height:1px;background:#bdb4a8;margin:26px auto}
+  #entrar{background:var(--ink);color:var(--paper);padding:16px 34px;border-radius:999px;font-size:15px;font-weight:600;letter-spacing:.04em;
+    box-shadow:0 10px 30px rgba(28,26,23,.25);transition:transform .15s}
+  #entrar:hover{transform:translateY(-1px)}
+  #entrar:disabled{opacity:.5;cursor:wait}
+  .ajuda{display:grid;grid-template-columns:1fr 1fr;gap:10px 22px;text-align:left;max-width:520px;margin:30px auto 0;font-size:13px;color:#5c564f}
+  .ajuda b{display:block;color:var(--ink);font-weight:600;margin-bottom:2px}
+  .ajuda .so-toque{display:none} body.toque .ajuda .so-mouse{display:none} body.toque .ajuda .so-toque{display:block}
+  #entrada .contagem{margin-top:22px;font-size:12px;color:var(--muted);letter-spacing:.06em}
+
+  /* Detalhe da obra */
+  #detalhe .caixa{position:relative;display:flex;gap:28px;align-items:center;max-width:1200px;width:100%;max-height:100%;color:#f4efe8}
+  #detalhe .img{flex:1 1 auto;min-width:0;display:flex;align-items:center;justify-content:center;max-height:calc(100vh - 60px)}
+  #detalhe img{max-width:100%;max-height:calc(100vh - 60px);object-fit:contain;background:#fff;box-shadow:0 20px 60px rgba(0,0,0,.45);border:10px solid #fff}
+  #detalhe .info{flex:0 0 300px}
+  #detalhe .num{font-size:11px;letter-spacing:.2em;text-transform:uppercase;opacity:.65}
+  #detalhe h2{font-family:var(--serif);font-weight:600;font-size:34px;line-height:1.05;margin:8px 0 6px}
+  #detalhe .aut{font-size:15px;opacity:.9}
+  #detalhe .desc{font-size:14px;line-height:1.55;opacity:.85;margin-top:16px;white-space:pre-wrap;max-height:40vh;overflow:auto}
+  #detalhe .nav{display:flex;gap:8px;margin-top:24px}
+  #detalhe .nav button{flex:1;padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,.25);font-size:13px;font-weight:500}
+  #detalhe .nav button:hover{background:rgba(255,255,255,.1)}
+  .fechar{position:absolute;right:-6px;top:-6px;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;font-size:22px;line-height:40px;z-index:2}
+  #detalhe .fechar{position:fixed;right:18px;top:18px}
+
+  /* Painel de busca */
+  #painel .caixa{position:relative;width:100%;max-width:520px;max-height:min(80vh,680px);display:flex;flex-direction:column;
+    background:var(--paper);border-radius:18px;box-shadow:0 30px 80px rgba(0,0,0,.35);overflow:hidden}
+  #painel header{padding:20px 20px 12px}
+  #painel h3{font-family:var(--serif);font-weight:600;font-size:26px;margin:0 0 12px}
+  #painel input{width:100%;padding:13px 14px;border-radius:10px;border:1px solid #d6cfc4;background:#fff;font:inherit;font-size:15px;user-select:text;-webkit-user-select:text}
+  #painel input:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  #lista{overflow:auto;padding:4px 10px 14px}
+  #lista .grupo{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);padding:12px 10px 6px}
+  #lista button{display:flex;width:100%;text-align:left;gap:12px;align-items:baseline;padding:10px;border-radius:10px}
+  #lista button:hover{background:#ebe5dc}
+  #lista .n{font-variant-numeric:tabular-nums;color:var(--muted);font-size:12px;flex:none;width:34px}
+  #lista .t{font-weight:500}
+  #lista .a{color:var(--muted);font-size:13px}
+  #lista .vazio{padding:20px 10px;color:var(--muted);font-size:14px}
+  #painel .fechar{right:14px;top:14px;background:#e6dfd5;color:var(--ink)}
+
+
+  /* Botão de apresentação no detalhe */
+  #bSlides{position:fixed;right:18px;bottom:18px;z-index:2;display:flex;white-space:nowrap;align-items:center;gap:8px;padding:11px 16px;border-radius:999px;
+    background:#f4efe8;color:var(--ink);font-size:13px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+  #bSlides svg{width:16px;height:16px}
+
+  /* Apresentação em loop */
+  #slides{position:fixed;inset:0;z-index:30;background:#100f0e;color:#f4efe8;display:none;cursor:default}
+  #slides.aberta{display:block}
+  #slides.quieto{cursor:none}
+  #slides .palco{position:absolute;left:0;right:0;top:0;bottom:118px;display:flex;align-items:center;justify-content:center}
+  #slides .palco img{position:absolute;max-width:calc(100% - 80px);max-height:calc(100% - 56px);object-fit:contain;background:#fff;border:12px solid #fff;
+    box-shadow:0 30px 80px rgba(0,0,0,.6);opacity:0;transform:scale(.985);transition:opacity 1.1s ease, transform 6s ease-out}
+  #slides .palco img.vis{opacity:1;transform:scale(1)}
+  #slides .legenda{position:absolute;left:0;right:0;bottom:30px;text-align:center;padding:0 90px}
+  #slides .legenda .num{font-size:11px;letter-spacing:.22em;text-transform:uppercase;opacity:.55}
+  #slides .legenda .tit{font-family:var(--serif);font-size:32px;font-weight:600;line-height:1.1;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #slides .legenda .aut{font-size:15px;opacity:.8;margin-top:4px}
+  #slides .prog{position:absolute;left:0;bottom:0;height:3px;width:0;background:#a4552d}
+  #slides .x{position:absolute;right:18px;top:18px;width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;font-size:28px;line-height:48px;z-index:2}
+  #slides .x:hover{background:rgba(255,255,255,.26)}
+  #slides .ctl{position:absolute;right:18px;bottom:24px;display:flex;gap:6px;opacity:0;transition:opacity .3s;z-index:2}
+  #slides.mexeu .ctl{opacity:1}
+  #slides .ctl button{width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;display:flex;align-items:center;justify-content:center}
+  #slides .ctl button:hover{background:rgba(255,255,255,.26)}
+  #slides .ctl svg{width:18px;height:18px}
+  #slides .marca{position:absolute;left:22px;top:24px;font-size:11px;letter-spacing:.22em;text-transform:uppercase;opacity:.45;max-width:60%}
+
+  /* Zoom da obra */
+  #detalhe img{cursor:zoom-in}
+  #zoom{position:fixed;inset:0;z-index:25;background:#0d0c0b;overflow:auto;display:none;cursor:grab;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch}
+  #zoom.aberta{display:block}
+  #zoom.arrastando{cursor:grabbing}
+  #zoom .area{min-width:100%;min-height:100%;display:flex;align-items:center;justify-content:center;width:max-content;height:max-content}
+  #zoom img{display:block;max-width:none;max-height:none;user-select:none;-webkit-user-drag:none;pointer-events:none}
+  #zoom .x{position:fixed;right:18px;top:18px;width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,.16);color:#fff;font-size:28px;line-height:48px;z-index:2}
+  #zoom .dica{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);font-size:12px;letter-spacing:.06em;color:#f4efe8;opacity:.6;background:rgba(0,0,0,.4);padding:6px 12px;border-radius:999px;pointer-events:none}
+
+  /* Visitantes online */
+  #online{position:fixed;left:16px;top:92px;border-radius:12px;padding:8px 8px 8px 12px;display:none;align-items:center;gap:10px;z-index:3}
+  #online.visivel{display:flex}
+  #online .pt{width:9px;height:9px;border-radius:50%;background:#3ddc84;box-shadow:0 0 0 3px rgba(61,220,132,.25);flex:none}
+  #online .txt{font-size:12px;line-height:1.35}
+  #online .txt b{display:block;font-size:13px}
+  #online .eu{display:flex;align-items:center;gap:6px;opacity:.85;cursor:pointer}
+  #online .eu i{width:10px;height:10px;border-radius:50%;display:inline-block}
+  #online button.fal{background:#f4efe8;color:var(--ink);border-radius:9px;padding:8px 11px;font-size:13px;font-weight:600}
+  #frases{position:fixed;left:16px;top:150px;display:none;flex-direction:column;gap:4px;padding:8px;border-radius:12px;z-index:4;max-width:min(80vw,280px)}
+  #frases.aberto{display:flex}
+  #frases button{text-align:left;padding:9px 12px;border-radius:8px;font-size:14px}
+  #frases button:hover{background:rgba(255,255,255,.12)}
+  #onFalou{position:fixed;left:50%;top:18px;transform:translate(-50%,-8px);opacity:0;transition:.25s;padding:8px 14px;border-radius:999px;font-size:13px;pointer-events:none;z-index:4}
+  #onFalou.visivel{opacity:1;transform:translate(-50%,0)}
+  @media (max-width:760px){
+    #barra .rot{display:none}
+    #barra button{padding:0 10px}
+    #online{top:146px;left:12px;right:12px;justify-content:space-between} #frases{top:206px;left:12px}
+    #topo{padding:8px 12px;max-width:calc(100vw - 186px)} #topo .sala{font-size:18px} #topo .faixa{font-size:10px;letter-spacing:.08em}
+    #mapa canvas{max-width:128px} #mapa .dica{display:none}
+    #detalhe .caixa{flex-direction:column;gap:14px;overflow:auto}
+    #detalhe .info{flex:none;width:100%}
+    #detalhe img{max-height:58vh}
+    #detalhe h2{font-size:26px}
+    .ajuda{grid-template-columns:1fr}
+    #slides .palco{bottom:132px} #slides .palco img{max-width:calc(100% - 28px);border-width:7px}
+    #slides .legenda{padding:0 20px;bottom:76px} #slides .legenda .tit{font-size:24px}
+    #slides .ctl{opacity:1;left:50%;right:auto;transform:translateX(-50%);bottom:16px}
+    #bSlides{left:50%;right:auto;transform:translateX(-50%)}
+  }
+</style>
+</head>
+<body>
+<canvas id="cena" tabindex="0"></canvas>
+<div id="fade"></div>
+
+<div id="topo" class="vidro"><div class="sala" id="salaNome">Sala 1</div><div class="faixa" id="salaFaixa"></div></div>
+<div id="mapa" class="vidro" title="Toque numa sala para ir até ela"><canvas width="300" height="300"></canvas><div class="dica">toque numa sala</div></div>
+
+<div id="online" class="vidro">
+  <span class="pt"></span>
+  <div class="txt"><b id="onN">Só você aqui agora</b><span class="eu" id="onTrocar" title="Toque para sortear outro apelido"><i id="onCor"></i>Você: <span id="onNome"></span> ↻</span></div>
+  <button class="fal" id="onFalar">💬 Falar</button>
+</div>
+<div id="frases" class="vidro"></div>
+<div id="onFalou" class="vidro"></div>
+
+<div id="foco" class="vidro">
+  <div class="txt"><div class="num" id="focoNum"></div><div class="tit" id="focoTit"></div><div class="aut" id="focoAut"></div></div>
+  <button id="focoVer">Ver obra</button>
+</div>
+
+<div id="barra" class="vidro">
+  <button id="bAnt" title="Obra anterior (B)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"/></svg></button>
+  <button id="bBusca" title="Procurar obra ou aluno"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span class="rot">Obras</span></button>
+  <button id="bTour" title="Visita automática"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"/></svg><span class="rot">Visita guiada</span></button>
+  <button id="bProx" title="Próxima obra (N)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></button>
+  <button id="bLoop" title="Apresentação em loop (tela cheia)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M10 8.5v5l4-2.5z" fill="currentColor"/><path d="M8 21h8"/></svg><span class="rot">Loop</span></button>
+  <span class="sep"></span>
+  <button id="bTela" title="Tela cheia"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  <button id="bAjuda" title="Ajuda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.5V14M12 17.2v.3"/></svg></button>
+</div>
+
+<div id="joy"><i></i></div>
+
+<!-- Tela de entrada -->
+<div id="entrada" class="tela aberta">
+  <div class="cartao">
+    <div class="selo" id="eSelo">Exposição Virtual</div>
+    <h1 id="eTitulo">Exposição</h1>
+    <div class="sub" id="eSub"></div>
+    <div class="esc" id="eEscola"></div>
+    <p class="apr" id="eApr"></p>
+    <div class="linha"></div>
+    <button id="entrar" disabled>Carregando…</button>
+    <div class="ajuda">
+      <div class="so-mouse"><b>Olhar em volta</b>Clique e arraste na tela</div>
+      <div class="so-mouse"><b>Andar</b>Teclas W A S D ou setas — ou clique no chão</div>
+      <div class="so-mouse"><b>Ver um quadro</b>Clique nele para se aproximar</div>
+      <div class="so-mouse"><b>Passar de obra</b>Botões ◀ ▶ ou teclas B e N</div>
+      <div class="so-toque"><b>Olhar em volta</b>Deslize o dedo na tela</div>
+      <div class="so-toque"><b>Andar</b>Use o controle redondo — ou toque no chão</div>
+      <div class="so-toque"><b>Ver um quadro</b>Toque nele para se aproximar</div>
+      <div class="so-toque"><b>Passar de obra</b>Botões ◀ ▶ na barra de baixo</div>
+    </div>
+    <div class="contagem" id="eCont"></div>
+  </div>
+</div>
+
+<!-- Detalhe -->
+<div id="detalhe" class="tela">
+  <div class="fundo" data-fechar></div>
+  <button class="fechar" data-fechar aria-label="Fechar">×</button>
+  <button id="bSlides" title="Mostrar todas as obras em sequência, sem parar"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"/></svg>Apresentação em loop</button>
+  <div class="caixa">
+    <div class="img"><img id="dImg" alt=""></div>
+    <div class="info">
+      <div class="num" id="dNum"></div>
+      <h2 id="dTit"></h2>
+      <div class="aut" id="dAut"></div>
+      <div class="desc" style="opacity:.55;font-size:12px;margin-top:10px">Toque na imagem para ampliar</div>
+      <div class="desc" id="dDesc"></div>
+      <div class="nav"><button id="dAnt">◀ Anterior</button><button id="dProx">Próxima ▶</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- Zoom -->
+<div id="zoom"><button class="x" id="zFechar" aria-label="Fechar zoom">×</button><div class="area"><img alt=""></div><div class="dica">Arraste para ver os detalhes · toque ou clique para fechar</div></div>
+
+<!-- Apresentação em loop -->
+<div id="slides">
+  <div class="marca" id="sMarca"></div>
+  <button class="x" id="sFechar" aria-label="Sair da apresentação" title="Sair (Esc)">×</button>
+  <div class="palco"><img alt=""><img alt=""></div>
+  <div class="legenda"><div class="num" id="sNum"></div><div class="tit" id="sTit"></div><div class="aut" id="sAut"></div></div>
+  <div class="ctl">
+    <button id="sAnt" title="Anterior (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"/></svg></button>
+    <button id="sPausa" title="Pausar (espaço)"></button>
+    <button id="sProx" title="Próxima (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></button>
+  </div>
+  <div class="prog" id="sProg"></div>
+</div>
+
+<!-- Busca -->
+<div id="painel" class="tela">
+  <div class="fundo" data-fechar></div>
+  <div class="caixa">
+    <button class="fechar" data-fechar aria-label="Fechar">×</button>
+    <header><h3>Obras da exposição</h3><input id="busca" type="search" placeholder="Procure pelo nome do aluno, título ou número" autocomplete="off"></header>
+    <div id="lista"></div>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="obras.js"></script>
+<script type="module" src="galeria.js"></script>
+</body>
+</html>
