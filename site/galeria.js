@@ -645,6 +645,16 @@ function montarHall() {
     if (CFG.turma) { caber(g, CFG.turma, mw, 60, `italic 500 {}px ${SERIF}`); g.fillText(CFG.turma, w / 2, h * 0.84); }
   });
   frente.position.set(HX, TOTEM.h / 2, TOTEM.z1 + 0.012);
+  // arte da exposição (capa.jpg) por cima do texto, se a imagem existir
+  loader.load('capa.jpg', tex => {
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = ANISO;
+    const fundo = new THREE.Mesh(new THREE.PlaneGeometry(9.0, 3.5), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+    const ah = 3.5, aw = Math.min(9.0, ah * tex.image.width / tex.image.height);
+    const arte = new THREE.Mesh(new THREE.PlaneGeometry(aw, aw * tex.image.height / tex.image.width), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
+    fundo.position.set(HX, TOTEM.h / 2, TOTEM.z1 + 0.016); arte.position.set(HX, TOTEM.h / 2, TOTEM.z1 + 0.02);
+    fundo.raycast = semRaio; arte.raycast = semRaio;
+    scene.add(fundo, arte); frente.visible = false;
+  }, undefined, () => {});
   // verso do totem: as salas
   const verso = painelTexto(9.0, 3.5, (g, w, h) => {
     g.textAlign = 'center'; g.textBaseline = 'middle';
