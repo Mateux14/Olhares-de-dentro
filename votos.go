@@ -6,8 +6,8 @@ package main
 import (
 	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/hex"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -352,15 +352,33 @@ func resumoSenha(senha string) string {
 	return hex.EncodeToString(h[:])
 }
 
+// normalizar: ignora maiúsculas, acentos, espaços e aspas (o celular costuma
+// colocar maiúscula no início ou trocar "ipe" por "ipê")
+var trocaAcentos = strings.NewReplacer("á", "a", "à", "a", "â", "a", "ã", "a", "ä", "a", "é", "e", "è", "e", "ê", "e", "í", "i", "î", "i", "ó", "o", "ô", "o", "õ", "o", "ö", "o", "ú", "u", "ü", "u", "ç", "c",
+	"–", "-", "—", "-", "‐", "-", "‑", "-", "−", "-")
+
+func normalizar(s string) string {
+	s = trocaAcentos.Replace(strings.ToLower(s))
+	var b strings.Builder
+	for _, r := range s {
+		switch r {
+		case ' ', '\t', '\n', '\r', '\u00a0', '"', '\'', '*', '`', '“', '”', '‘', '’':
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
 func (v *Votacao) senhaCerta(s string) bool {
-	s = strings.TrimSpace(s)
+	s = normalizar(s)
 	if s == "" {
 		return false
 	}
 	if v.hash != "" {
 		return subtle.ConstantTimeCompare([]byte(resumoSenha(s)), []byte(v.hash)) == 1
 	}
-	return subtle.ConstantTimeCompare([]byte(s), []byte(v.senha)) == 1
+	return subtle.ConstantTimeCompare([]byte(s), []byte(normalizar(v.senha))) == 1
 }
 
 // transmite o ranking para todos os visitantes conectados (no máximo 1 vez por segundo)

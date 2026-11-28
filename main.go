@@ -28,7 +28,6 @@ import (
 	qrcode "github.com/skip2/go-qrcode"
 )
 
-
 // listas permitidas (iguais às do site): ninguém consegue escrever texto livre
 var nomesA = []string{"Girassol", "Pincel", "Aquarela", "Cometa", "Colibri", "Ipê", "Vagalume", "Origami", "Mosaico", "Cavalete", "Lápis", "Tinta", "Estrela", "Lua", "Sol", "Pena", "Cacto", "Arco-íris", "Beija-flor", "Cata-vento"}
 var nomesB = []string{"Azul", "Verde", "Lilás", "Turquesa", "Coral", "Violeta", "Feliz", "Gentil", "Veloz", "Brilhante", "Alegre", "Sorridente"}
