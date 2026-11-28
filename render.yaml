@@ -6,3 +6,16 @@ services:
     buildCommand: go run ./cmd/obras && go build -tags web -o app .
     startCommand: ./app
     healthCheckPath: /api/online
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: olhares-votos
+          property: connectionString
+      - key: ADMIN_SENHA_HASH
+        value: 9a60c65b77d2e47948e4a66b3ce345f6da415faa9dc4b20b0da3ca3618700a6b
+
+databases:
+  - name: olhares-votos
+    plan: free
+    databaseName: olhares
+    user: olhares

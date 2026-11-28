@@ -361,6 +361,11 @@ func main() {
 		arquivos.ServeHTTP(w, r)
 	})
 	go hub.transmitir()
+	votacao.iniciar()
+	go votacao.transmitir()
+	mux.HandleFunc("/api/votos", votacao.apiVotos)
+	mux.HandleFunc("/api/votar", votacao.apiVotar)
+	mux.HandleFunc("/api/admin", votacao.apiAdmin)
 
 	srv := &http.Server{Addr: fmt.Sprintf(":%d", porta), Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
@@ -387,6 +392,9 @@ func main() {
 		cf = tunel(c)
 	} else if os.Getenv("PORT") == "" {
 		fmt.Println("  (Para ter link online, deixe o cloudflared.exe na mesma pasta deste programa.)")
+	}
+	if os.Getenv("ADMIN_SENHA") == "" && os.Getenv("ADMIN_SENHA_HASH") == "" && os.Getenv("PORT") == "" {
+		fmt.Println("  Senha da professora (votação): " + votacao.senha)
 	}
 	fmt.Println("  Para encerrar, feche esta janela.")
 
