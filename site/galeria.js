@@ -53,48 +53,11 @@ const MAX_W = 1.4, MAX_H = 1.3;
 const MAT = 0.07, BORDER = 0.045; // passe-partout e moldura
 const EYE = 1.62, RADIUS = 0.38;
 const LOAD_R = 17, UNLOAD_R = 30, MAX_PARALELO = 4;
-const HALL_C = 0;              // o hall fica ao sul da primeira sala
-const HX = HALL_C * W, HZ = W; // centro do hall
+const HX = 0, HZ = 0;          // centro do hall (no meio da planta)
 
 // ------------------------------------------------------------------
-// Planta: escolhe quantas salas são necessárias
+// Planta: 8º ano de um lado, 9º ano do outro, hall e ranking no meio
 // ------------------------------------------------------------------
-function segmentosDaSala(c, r, cols, rows, comPaineis = true) {
-  const cx = c * W, cz = -r * W, L = W - T;
-  // Ordem de visita (girando para a direita): sul, oeste, norte, leste, depois painéis
-  const faces = [
-    { px: cx, pz: cz + W / 2 - T / 2, nx: 0, nz: -1, L, porta: r > 0 || (r === 0 && c === HALL_C) },
-    { px: cx - W / 2 + T / 2, pz: cz, nx: 1, nz: 0, L, porta: c > 0 },
-    { px: cx, pz: cz - W / 2 + T / 2, nx: 0, nz: 1, L, porta: r < rows - 1 },
-    { px: cx + W / 2 - T / 2, pz: cz, nx: -1, nz: 0, L, porta: c < cols - 1 },
-  ];
-  if (comPaineis) for (const sx of [-1, 1]) {
-    const x = cx + sx * PART_X;
-    faces.push({ px: x - T / 2, pz: cz, nx: -1, nz: 0, L: PART_LEN, painel: true });
-    faces.push({ px: x + T / 2, pz: cz, nx: 1, nz: 0, L: PART_LEN, painel: true });
-  }
-  const segs = [];
-  for (const f of faces) {
-    const rx = f.nz, rz = -f.nx; // direita de quem olha para a parede
-    const ints = f.painel ? [[-f.L / 2 + 0.5, f.L / 2 - 0.5]]
-      : f.porta ? [[-f.L / 2 + CM, -DOOR_W / 2 - DM], [DOOR_W / 2 + DM, f.L / 2 - CM]]
-      : [[-f.L / 2 + CM, f.L / 2 - CM]];
-    for (const [a, b] of ints) segs.push({ ...f, rx, rz, a, b, cap: Math.max(0, Math.floor((b - a) / SPACING)) });
-  }
-  return segs;
-}
-function ordemSalas(cols, rows) {
-  const out = [];
-  for (let r = 0; r < rows; r++) {
-    const cs = [...Array(cols).keys()];
-    if (r % 2) cs.reverse();
-    for (const c of cs) out.push([c, r]);
-  }
-  return out;
-}
-function capacidade(cols, rows) {
-  return ordemSalas(cols, rows).reduce((s, [c, r]) => s + segmentosDaSala(c, r, cols, rows).reduce((a, g) => a + g.cap, 0), 0);
-}
 function distribuir(total, caps) {
   const soma = caps.reduce((a, b) => a + b, 0);
   if (!soma) return caps.map(() => 0);
@@ -106,22 +69,79 @@ function distribuir(total, caps) {
   for (let k = 0; resto > 0 && k < ordem.length; k++) { const i = ordem[k][1]; if (livre || res[i] < caps[i]) { res[i]++; resto--; } }
   return res;
 }
-let COLS = 1, ROWS = 1;
-if (GRUPOS.length) {
-  // uma sala por grupo: grade com o mínimo de salas sobrando (15 turmas -> 5 x 3)
-  const R = GRUPOS.length; let melhor = null;
-  for (let cols = Math.ceil(Math.sqrt(R)); cols <= R; cols++) {
-    const rows = Math.ceil(R / cols);
-    if (cols > 2 * rows + 1) break;
-    const sobra = cols * rows - R;
-    if (!melhor || sobra < melhor[0]) melhor = [sobra, cols, rows];
+if (!GRUPOS.length) { // sem turmas: salas de até 20 obras
+  for (let i = 0; i < N; i += 20) GRUPOS.push({ nome: `Sala ${GRUPOS.length + 1}`, itens: OBRAS.slice(i, i + 20) });
+}
+// alas pelo começo do nome da sala ("8º ano A" -> "8º ano")
+const ALAS = [];
+for (const g of GRUPOS) {
+  const nomeAla = (/^(\d+\s*º\s*ano)/i.exec(g.nome) || [])[1] || 'Exposição';
+  let a = ALAS.find(x => x.nome === nomeAla);
+  if (!a) { a = { nome: nomeAla, grupos: [] }; ALAS.push(a); }
+  a.grupos.push(g);
+}
+const LINHAS = 3;
+const CELS = new Map();
+const ck = (c, r) => c + ',' + r;
+function addCel(c, r, tipo, extra = {}) { const cel = { c, r, cx: c * W, cz: -r * W, tipo, ...extra }; CELS.set(ck(c, r), cel); return cel; }
+addCel(0, 0, 'hall');
+addCel(0, 1, 'ranking');
+const ORDEM_SALAS = []; // células das salas, na ordem de visita
+{
+  let proxDireita = 1;
+  ALAS.forEach((ala, ai) => {
+    const lado = ai === 0 ? -1 : 1, inicio = ai === 0 ? 1 : proxDireita;
+    const n = ala.grupos.length, colsA = Math.max(1, Math.ceil(n / LINHAS));
+    ala.lado = lado; ala.obras = ala.grupos.reduce((t, g) => t + g.itens.length, 0);
+    let k = 0;
+    for (let r = 0; r < LINHAS && k < n; r++) {
+      const cs = [...Array(colsA).keys()].map(j => lado * (inicio + j));
+      if (r % 2) cs.reverse();
+      for (const c of cs) { if (k >= n) break; ORDEM_SALAS.push(addCel(c, r, 'sala', { grupo: ala.grupos[k++], ala, alaIdx: ai })); }
+    }
+    if (ai > 0) proxDireita += colsA;
+  });
+}
+const celEm = (c, r) => CELS.get(ck(c, r));
+let CMIN = 0, CMAX = 0, RMAX = 0;
+for (const cel of CELS.values()) { CMIN = Math.min(CMIN, cel.c); CMAX = Math.max(CMAX, cel.c); RMAX = Math.max(RMAX, cel.r); }
+const COLS = CMAX - CMIN + 1, ROWS = RMAX + 1;
+// cada sala com uma disposição diferente das vizinhas
+const DISPOSICOES = ['aberta', 'duas', 'paralelas', 'ilhas'];
+const CORES_PAINEL = [0xdfe6d8, 0xeadbd0, 0xd9e1ea, 0xece3cf, 0xe2dbea, 0xe6e0d2, 0xd8e4e0];
+ORDEM_SALAS.forEach((cel, k) => { cel.disp = DISPOSICOES[(k + cel.alaIdx) % DISPOSICOES.length]; cel.corPainel = CORES_PAINEL[k % CORES_PAINEL.length]; });
+function paineisDe(cel) { // caixas {x0,x1,z0,z1} dos painéis soltos da sala
+  const { cx, cz } = cel, h = T / 2, P = [];
+  const aoLongoZ = (x, z, L) => P.push({ x0: x - h, x1: x + h, z0: z - L / 2, z1: z + L / 2 });
+  const aoLongoX = (x, z, L) => P.push({ x0: x - L / 2, x1: x + L / 2, z0: z - h, z1: z + h });
+  if (cel.disp === 'duas') { aoLongoZ(cx - 5, cz, 9); aoLongoZ(cx + 5, cz, 9); }
+  else if (cel.disp === 'paralelas') { aoLongoX(cx, cz - 5, 9); aoLongoX(cx, cz + 5, 9); }
+  else if (cel.disp === 'ilhas') { aoLongoZ(cx - 5.6, cz - 5.6, 4.6); aoLongoX(cx + 5.6, cz - 5.6, 4.6); aoLongoZ(cx + 5.6, cz + 5.6, 4.6); aoLongoX(cx - 5.6, cz + 5.6, 4.6); }
+  return P;
+}
+function segmentosCelula(cel) {
+  const { c, r, cx, cz } = cel, L = W - T;
+  // Ordem de visita (girando para a direita): sul, oeste, norte, leste, depois painéis
+  const faces = [
+    { px: cx, pz: cz + W / 2 - T / 2, nx: 0, nz: -1, L, porta: !!celEm(c, r - 1) },
+    { px: cx - W / 2 + T / 2, pz: cz, nx: 1, nz: 0, L, porta: !!celEm(c - 1, r) },
+    { px: cx, pz: cz - W / 2 + T / 2, nx: 0, nz: 1, L, porta: !!celEm(c, r + 1) },
+    { px: cx + W / 2 - T / 2, pz: cz, nx: -1, nz: 0, L, porta: !!celEm(c + 1, r) },
+  ];
+  for (const p of paineisDe(cel)) {
+    const lx = p.x1 - p.x0, lz = p.z1 - p.z0, mx = (p.x0 + p.x1) / 2, mz = (p.z0 + p.z1) / 2;
+    if (lz > lx) { faces.push({ px: p.x0, pz: mz, nx: -1, nz: 0, L: lz, painel: true }, { px: p.x1, pz: mz, nx: 1, nz: 0, L: lz, painel: true }); }
+    else { faces.push({ px: mx, pz: p.z0, nx: 0, nz: -1, L: lx, painel: true }, { px: mx, pz: p.z1, nx: 0, nz: 1, L: lx, painel: true }); }
   }
-  [, COLS, ROWS] = melhor;
-} else {
-  for (let k = 1; k < 40; k++) {
-    const rows = Math.ceil(k / 2), cols = Math.floor(k / 2) + 1; // 1x1, 2x1, 2x2, 3x2, 3x3...
-    if (capacidade(cols, rows) >= N) { COLS = cols; ROWS = rows; break; }
+  const segs = [];
+  for (const f of faces) {
+    const rx = f.nz, rz = -f.nx; // direita de quem olha para a parede
+    const ints = f.painel ? [[-f.L / 2 + 0.5, f.L / 2 - 0.5]]
+      : f.porta ? [[-f.L / 2 + CM, -DOOR_W / 2 - DM], [DOOR_W / 2 + DM, f.L / 2 - CM]]
+      : [[-f.L / 2 + CM, f.L / 2 - CM]];
+    for (const [a, b] of ints) segs.push({ ...f, rx, rz, a, b, cap: Math.max(0, Math.floor((b - a) / SPACING)) });
   }
+  return segs;
 }
 
 // ------------------------------------------------------------------
@@ -235,76 +255,55 @@ function linhaParede(horizontal, fixo, a, b, porta) {
     else caixa(fixo - h, fixo + h, DOOR_H, H, meio - DOOR_W / 2, meio + DOOR_W / 2, matParede, false);
   }
 }
-for (let r = 0; r <= ROWS; r++) for (let c = 0; c < COLS; c++) {
-  const z = -r * W + W / 2; linhaParede(true, z, c * W - W / 2, c * W + W / 2, (r > 0 && r < ROWS) || (r === 0 && c === HALL_C));
+// paredes: cada lado de cada célula; a parede entre duas células é feita uma vez só, com porta
+for (const cel of CELS.values()) {
+  const { c, r, cx, cz } = cel;
+  for (const [dc, dr] of [[0, -1], [-1, 0], [0, 1], [1, 0]]) {
+    const viz = celEm(c + dc, r + dr);
+    if (viz && (dc < 0 || dr < 0)) continue; // já foi feita pela vizinha
+    if (dr) linhaParede(true, cz - dr * W / 2, cx - W / 2, cx + W / 2, !!viz);
+    else linhaParede(false, cx + dc * W / 2, cz - W / 2, cz + W / 2, !!viz);
+  }
 }
-for (let c = 0; c <= COLS; c++) for (let r = 0; r < ROWS; r++) {
-  const x = c * W - W / 2; linhaParede(false, x, -r * W - W / 2, -r * W + W / 2, c > 0 && c < COLS);
-}
-// chão e teto
-const largura = COLS * W, profundidade = ROWS * W;
-const centroX = (COLS - 1) * W / 2, centroZ = -(ROWS - 1) * W / 2;
-texPiso.repeat.set(largura / 4.5, profundidade / 4.5);
-const piso = new THREE.Mesh(new THREE.PlaneGeometry(largura, profundidade), matPiso);
-piso.rotation.x = -Math.PI / 2; piso.position.set(centroX, 0, centroZ); piso.userData.piso = true;
-scene.add(piso);
-const teto = new THREE.Mesh(new THREE.PlaneGeometry(largura, profundidade), matTeto);
-teto.rotation.x = Math.PI / 2; teto.position.set(centroX, H, centroZ); teto.raycast = semRaio;
-scene.add(teto);
-// hall de entrada (sem quadros)
-linhaParede(false, HX - W / 2, W / 2, 3 * W / 2, false);
-linhaParede(false, HX + W / 2, W / 2, 3 * W / 2, false);
-linhaParede(true, 3 * W / 2, HX - W / 2, HX + W / 2, false);
-const texPisoHall = texPiso.clone(); texPisoHall.needsUpdate = true; texPisoHall.repeat.set(W / 4.5, W / 4.5);
-const pisoHall = new THREE.Mesh(new THREE.PlaneGeometry(W, W), new THREE.MeshStandardMaterial({ map: texPisoHall, roughness: 0.62 }));
-pisoHall.rotation.x = -Math.PI / 2; pisoHall.position.set(HX, 0, HZ); pisoHall.userData.piso = true;
-scene.add(pisoHall);
-const tetoHall = new THREE.Mesh(new THREE.PlaneGeometry(W, W), matTeto);
-tetoHall.rotation.x = Math.PI / 2; tetoHall.position.set(HX, H, HZ); tetoHall.raycast = semRaio;
-scene.add(tetoHall);
-{
-  const cl = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), matClaraboia);
-  cl.rotation.x = Math.PI / 2; cl.position.set(HX, H - 0.01, HZ); cl.raycast = semRaio; scene.add(cl);
+// chão, teto e claraboias de cada célula
+texPiso.repeat.set(W / 4.5, W / 4.5);
+const grupoPisos = new THREE.Group(); scene.add(grupoPisos);
+const geoCel = new THREE.PlaneGeometry(W, W), geoClaraboia = new THREE.PlaneGeometry(4.2, 4.2), geoClaraboiaG = new THREE.PlaneGeometry(12, 12);
+for (const cel of CELS.values()) {
+  const p = new THREE.Mesh(geoCel, matPiso); p.rotation.x = -Math.PI / 2; p.position.set(cel.cx, 0, cel.cz); p.userData.piso = true; grupoPisos.add(p);
+  const t = new THREE.Mesh(geoCel, matTeto); t.rotation.x = Math.PI / 2; t.position.set(cel.cx, H, cel.cz); t.raycast = semRaio; scene.add(t);
+  const pos = cel.tipo === 'sala' ? [[-5.5, -5.5], [5.5, -5.5], [-5.5, 5.5], [5.5, 5.5]] : [[0, 0]];
+  for (const [ox, oz] of pos) {
+    const cl = new THREE.Mesh(cel.tipo === 'sala' ? geoClaraboia : geoClaraboiaG, matClaraboia);
+    cl.rotation.x = Math.PI / 2; cl.position.set(cel.cx + ox, H - 0.01, cel.cz + oz); cl.raycast = semRaio; grupoPredio.add(cl);
+  }
 }
 // totem com o título, no meio do hall
 const TOTEM = { x0: HX - 4.6, x1: HX + 4.6, z0: HZ + 1.8, z1: HZ + 2.2, h: 3.7 };
 const matTotem = new THREE.MeshStandardMaterial({ color: 0x2b4541, roughness: 0.85 });
+caixa(TOTEM.x0, TOTEM.x1, 0, TOTEM.h, TOTEM.z0, TOTEM.z1, matTotem);
+caixa(TOTEM.x0 - .02, TOTEM.x1 + .02, 0, 0.13, TOTEM.z0 - .02, TOTEM.z1 + .02, matRodape, false);
 
-// salas: painéis, claraboias, quadros
+// salas: painéis, quadros
 const salas = [];
 const quadros = [];
 const grupoQuadros = new THREE.Group(); scene.add(grupoQuadros);
-const ordem = ordemSalas(COLS, ROWS);
-const capDe = segs => segs.reduce((a, g) => a + g.cap, 0);
-let segsPorSala, porSala, comPaineis;
-if (GRUPOS.length) {
-  porSala = ordem.map((_, k) => GRUPOS[k] ? GRUPOS[k].itens.length : 0);
-  // painéis no meio só quando as paredes não bastam
-  comPaineis = ordem.map(([c, r], k) => porSala[k] > capDe(segmentosDaSala(c, r, COLS, ROWS, false)));
-  segsPorSala = ordem.map(([c, r], k) => segmentosDaSala(c, r, COLS, ROWS, comPaineis[k]));
-} else {
-  segsPorSala = ordem.map(([c, r]) => segmentosDaSala(c, r, COLS, ROWS));
-  comPaineis = ordem.map(() => true);
-  porSala = distribuir(N, segsPorSala.map(capDe));
-}
 let idx = 0;
-ordem.forEach(([c, r], k) => {
-  const cx = c * W, cz = -r * W;
-  if (comPaineis[k]) for (const sx of [-1, 1]) {
-    const x = cx + sx * PART_X;
-    caixa(x - T / 2, x + T / 2, 0, PART_H, cz - PART_LEN / 2, cz + PART_LEN / 2, matPainel);
-    caixa(x - T / 2 - .015, x + T / 2 + .015, 0, 0.13, cz - PART_LEN / 2 - .015, cz + PART_LEN / 2 + .015, matRodape, false);
+ORDEM_SALAS.forEach((cel, k) => {
+  const g = cel.grupo;
+  const paineis = paineisDe(cel);
+  if (paineis.length) {
+    const matP = new THREE.MeshStandardMaterial({ color: cel.corPainel, roughness: 0.95 });
+    for (const p of paineis) {
+      caixa(p.x0, p.x1, 0, PART_H, p.z0, p.z1, matP);
+      caixa(p.x0 - .015, p.x1 + .015, 0, 0.13, p.z0 - .015, p.z1 + .015, matRodape, false);
+    }
   }
-  for (const ox of [-5.5, 5.5]) for (const oz of [-5.5, 5.5]) {
-    const cl = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 4.2), matClaraboia);
-    cl.rotation.x = Math.PI / 2; cl.position.set(cx + ox, H - 0.01, cz + oz); cl.raycast = semRaio;
-    grupoPredio.add(cl);
-  }
-  const g = GRUPOS[k];
-  const sala = { k, c, r, cx, cz, primeiro: idx, ultimo: idx - 1, paineis: comPaineis[k],
-    nome: g ? g.nome : (CFG.salas[k] || ''), codigo: g && g.itens[0] && g.itens[0].turma ? g.itens[0].turma : '' };
-  const segs = segsPorSala[k];
-  const nos = distribuir(porSala[k], segs.map(s => s.cap));
+  const sala = { k, c: cel.c, r: cel.r, cx: cel.cx, cz: cel.cz, primeiro: idx, ultimo: idx - 1, paineis, disp: cel.disp,
+    ala: cel.ala, nome: g.nome, codigo: g.itens[0] && g.itens[0].turma ? g.itens[0].turma : '' };
+  cel.sala = sala;
+  const segs = segmentosCelula(cel);
+  const nos = distribuir(g.itens.length, segs.map(s => s.cap));
   segs.forEach((s, j) => {
     const n = nos[j]; if (!n) return;
     const u = s.b - s.a;
@@ -317,8 +316,7 @@ ordem.forEach(([c, r], k) => {
   salas.push(sala);
 });
 const salaEm = (c, r) => salas.find(s => s.c === c && s.r === r);
-caixa(TOTEM.x0, TOTEM.x1, 0, TOTEM.h, TOTEM.z0, TOTEM.z1, matTotem);
-caixa(TOTEM.x0 - .02, TOTEM.x1 + .02, 0, 0.13, TOTEM.z0 - .02, TOTEM.z1 + .02, matRodape, false);
+const RANK = celEm(0, 1);
 
 // ------------------------------------------------------------------
 // Plantas e bancos (instanciados: poucas chamadas de desenho, leve no celular)
@@ -385,15 +383,22 @@ function banco(x, z, giro) {
     const R = rng(sala.k * 131 + 7);
     let t = sala.k % 3;
     for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) planta(sala.cx + sx * canto, sala.cz + sz * canto, R, (t++) % 3);
-    if (!sala.paineis) { banco(sala.cx - 4.5, sala.cz + 4.5, false); banco(sala.cx + 4.5, sala.cz - 4.5, false); }
+    const { cx, cz } = sala;
+    if (sala.disp === 'aberta') { banco(cx - 4.5, cz + 4.5, false); banco(cx + 4.5, cz - 4.5, false); }
+    else if (sala.disp === 'duas') { banco(cx - 2.6, cz, true); banco(cx + 2.6, cz, true); }
+    else if (sala.disp === 'paralelas') { banco(cx, cz - 2.6, false); banco(cx, cz + 2.6, false); }
+    else if (sala.disp === 'ilhas') arvore(cx, cz, R, 1.15);
   }
-  // hall: plantas grandes nos cantos, espadas ladeando a porta, folhagens nas pontas do totem
+  // hall: árvores nos cantos, espadas ladeando as portas, folhagens nas pontas do totem
   const R = rng(99);
   for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) arvore(HX + sx * canto, HZ + sz * canto, R, 1.2);
   espada(HX - 2.7, HZ - W / 2 + 0.9, R); espada(HX + 2.7, HZ - W / 2 + 0.9, R);
+  for (const sx of [-1, 1]) if (celEm(sx, 0)) { espada(HX + sx * (W / 2 - 0.9), HZ - 2.7, R); espada(HX + sx * (W / 2 - 0.9), HZ + 2.7, R); }
   folhosa(HX - 5.5, HZ + 2, R); folhosa(HX + 5.5, HZ + 2, R);
-  banco(HX - 6.5, HZ + 7.5, false); banco(HX + 6.5, HZ + 7.5, false);
-  banco(HX - 9.6, HZ - 4, true); banco(HX + 9.6, HZ - 4, true);
+  banco(HX - 8.3, HZ + 6.2, true); banco(HX + 8.3, HZ + 6.2, true);
+  // ranking: árvores no fundo, espadas na entrada
+  const R2 = rng(7);
+  for (const sx of [-1, 1]) { arvore(RANK.cx + sx * canto, RANK.cz - canto, R2, 1.1); folhosa(RANK.cx + sx * canto, RANK.cz + canto, R2); }
 }
 {
   // geometrias base
@@ -655,13 +660,14 @@ function montarHall() {
       g.fillText(contagem(s).toUpperCase(), x + lw - 70, y + 4); g.textAlign = 'left';
     });
     g.textAlign = 'center'; g.fillStyle = CREME; g.globalAlpha = .7; g.font = `italic 500 46px ${SERIF}`;
-    g.fillText('A visita começa pela porta à frente · o mapa no canto da tela leva direto a cada turma', w / 2, h * 0.92);
+    const dica = ALAS.length > 1 ? `${ALAS[0].nome} à esquerda · ${ALAS[1].nome} à direita · Ranking em frente` : 'O mapa no canto da tela leva direto a cada turma';
+    caber(g, dica, w * 0.9, 46, `italic 500 {}px ${SERIF}`); g.fillText(dica, w / 2, h * 0.92);
   });
   verso.position.set(HX, TOTEM.h / 2, TOTEM.z0 - 0.012); verso.rotation.y = Math.PI;
   // parede oeste: mensagem
   const msgTit = CFG.mensagemTitulo || 'Bem-vindos à exposição';
   const msg = CFG.mensagem || CFG.apresentacao || '';
-  const pm = painelTexto(7.5, 3.4, (g, w, h) => {
+  const pm = painelTexto(6.8, 3.3, (g, w, h) => {
     g.textAlign = 'left'; g.textBaseline = 'alphabetic';
     g.fillStyle = '#a4552d'; g.fillRect(60, 70, 8, h - 140);
     g.fillStyle = '#1f1c19'; caber(g, msgTit, w - 200, 104, `600 {}px ${SERIF}`); g.fillText(msgTit, 120, 170);
@@ -674,44 +680,39 @@ function montarHall() {
     textoQuebrado(g, msg, 120, 270, w - 200, tam * 1.42);
     if (CFG.creditos) { g.fillStyle = '#8a8178'; caber(g, CFG.creditos, w - 200, 34, `italic 500 {}px ${SERIF}`); g.fillText(CFG.creditos, 120, h - 70); }
   });
-  pm.position.set(HX - W / 2 + T / 2 + 0.015, 2.35, HZ); pm.rotation.y = Math.PI / 2;
+  pm.position.set(HX - W / 2 + T / 2 + 0.015, 2.35, HZ + 6.2); pm.rotation.y = Math.PI / 2;
   // parede leste: como visitar
   const dicas = toque
     ? ['Deslize o dedo na tela para olhar em volta', 'Use o controle redondo para andar', 'Toque num quadro para ver de perto', 'O mapa no canto leva direto à sala de cada turma']
     : ['Clique e arraste para olhar em volta', 'Use W A S D ou clique no chão para andar', 'Clique num quadro para ver de perto', 'O mapa no canto leva direto à sala de cada turma'];
-  const pd = painelTexto(7.5, 3.4, (g, w, h) => {
+  const pd = painelTexto(6.8, 3.3, (g, w, h) => {
     g.textAlign = 'left'; g.textBaseline = 'alphabetic';
     g.fillStyle = '#1f1c19'; g.font = `600 110px ${SERIF}`; g.fillText('Como visitar', 80, 170);
     dicas.forEach((d, i) => {
       const y = 290 + i * 100;
       g.fillStyle = '#a4552d'; g.font = `600 46px ${SANS}`; g.fillText(String(i + 1).padStart(2, '0'), 80, y);
-      g.fillStyle = '#4a453f'; g.font = `400 50px ${SANS}`; g.fillText(d, 170, y);
+      g.fillStyle = '#4a453f'; caber(g, d, w - 210, 50, `400 {}px ${SANS}`); g.fillText(d, 170, y);
     });
   });
-  pd.position.set(HX + W / 2 - T / 2 - 0.015, 2.35, HZ); pd.rotation.y = -Math.PI / 2;
-  // placas da porta entre o hall e a primeira sala
-  const s0 = salaEm(HALL_C, 0);
-  if (s0) {
-    const pz = W / 2;
-    const ladoHall = textoParede([[tituloSala(s0).toUpperCase(), `600 52px ${SANS}`, '#1f1c19', 70], ['Início da exposição', `italic 500 56px ${SERIF}`, '#6a6158', 0]], 3.6, 1.0, { y0: 0.34 });
-    ladoHall.position.set(HX, DOOR_H + 0.62, pz + T / 2 + 0.01); scene.add(ladoHall);
-    const ladoSala = textoParede([['ENTRADA', `600 52px ${SANS}`, '#1f1c19', 70], ['Hall da exposição', `italic 500 56px ${SERIF}`, '#6a6158', 0]], 3.6, 1.0, { y0: 0.34 });
-    ladoSala.position.set(HX, DOOR_H + 0.62, pz - T / 2 - 0.01); ladoSala.rotation.y = Math.PI; scene.add(ladoSala);
-  }
+  pd.position.set(HX + W / 2 - T / 2 - 0.015, 2.35, HZ + 6.2); pd.rotation.y = -Math.PI / 2;
+
 }
 function montarPlacas() {
   montarHall();
-  // acima de cada porta, o nome da sala do outro lado
-  for (const s of salas) {
+  montarRanking();
+  // acima de cada porta, o que tem do outro lado
+  const placa = (linha1, linha2) => [[linha1.toUpperCase(), `600 52px ${SANS}`, '#1f1c19', 70], [linha2, `italic 500 56px ${SERIF}`, '#6a6158', 0]];
+  for (const cel of CELS.values()) {
     const viz = [[0, -1, 0, -1], [-1, 0, 1, 0], [0, 1, 0, 1], [1, 0, -1, 0]]; // dc, dr(norte=+1), nx, nz
     for (const [dc, dr, nx, nz] of viz) {
-      const o = salaEm(s.c + dc, s.r + dr); if (!o) continue;
-      // parede da sala s que dá para o vizinho
-      const px = s.cx + (dc ? dc * (W / 2 - T / 2 - 0.01) : 0);
-      const pz = s.cz + (dr ? -dr * (W / 2 - T / 2 - 0.01) : 0);
-      const linhas = GRUPOS.length
-        ? [[(o.nome || nomeSala(o)).toUpperCase(), `600 52px ${SANS}`, '#1f1c19', 70], [contagem(o), `italic 500 56px ${SERIF}`, '#6a6158', 0]]
-        : [[nomeSala(o).toUpperCase(), `600 52px ${SANS}`, '#1f1c19', 70], [o.nome || faixaSala(o), `italic 500 56px ${SERIF}`, '#6a6158', 0]];
+      const o = celEm(cel.c + dc, cel.r + dr); if (!o) continue;
+      let linhas;
+      if (o.tipo === 'hall') linhas = placa('Entrada', 'Hall da exposição');
+      else if (o.tipo === 'ranking') linhas = placa('Ranking', 'Votação das obras');
+      else if (cel.tipo !== 'sala' && o.ala && cel.tipo === 'hall') linhas = placa(o.ala.nome, `${o.ala.grupos.length} turmas · ${o.ala.obras} obras`);
+      else linhas = placa(o.sala.nome, contagem(o.sala));
+      const px = cel.cx + (dc ? dc * (W / 2 - T / 2 - 0.01) : 0);
+      const pz = cel.cz + (dr ? -dr * (W / 2 - T / 2 - 0.01) : 0);
       const m = textoParede(linhas, 3.6, 1.0, { y0: 0.34 });
       m.position.set(px, DOOR_H + 0.62, pz); m.rotation.y = Math.atan2(nx, nz);
       scene.add(m);
@@ -824,7 +825,7 @@ addEventListener('blur', () => teclas.clear());
 
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
-const alvosRaio = [piso, pisoHall, grupoPredio, grupoQuadros];
+const alvosRaio = [grupoPisos, grupoPredio, grupoQuadros];
 function raio(cx, cy) {
   const r = canvas.getBoundingClientRect();
   ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
@@ -878,6 +879,7 @@ function pairar(e) {
 function clique(cx, cy) {
   const h = raio(cx, cy); if (!h) return;
   pararPasseio();
+  if (h.object.userData.podio !== undefined) { if (h.object.userData.podio >= 0) abrirDetalhe(h.object.userData.podio); return; }
   const f = h.object.userData.quadro;
   if (f) {
     const perto = Math.hypot(jog.x - f.x, jog.z - f.z) < 4.2 && focoAtual === f.i;
@@ -975,6 +977,7 @@ function atualizarFoco() {
       document.getElementById('focoTit').textContent = inf.titulo;
       document.getElementById('focoAut').textContent = inf.autor;
       atual = melhor;
+      const ja = votos.meus.has(melhor + 1); elFocoVotar.textContent = ja ? '♥' : '♡'; elFocoVotar.classList.toggle('votado', ja);
     }
     elFoco.classList.toggle('visivel', melhor >= 0);
   }
@@ -986,51 +989,44 @@ const elSalaNome = document.getElementById('salaNome'), elSalaFaixa = document.g
 let salaAtual = null;
 function atualizarSala() {
   const c = Math.round(jog.x / W), r = Math.round(-jog.z / W);
-  if (c === HALL_C && r === -1) {
-    if (salaAtual !== 'hall') { salaAtual = 'hall'; elSalaNome.textContent = 'Entrada'; elSalaFaixa.textContent = `Hall da exposição · ${salas.length} salas`; }
-    return;
-  }
-  const s = salaEm(c, r);
-  if (s && s !== salaAtual) {
-    salaAtual = s;
-    elSalaNome.textContent = tituloSala(s);
-    elSalaFaixa.textContent = subSala(s) + ` de ${salas.length}`;
-  }
+  const cel = celEm(c, r); if (!cel) return;
+  const alvo = cel.tipo === 'sala' ? cel.sala : cel.tipo;
+  if (alvo === salaAtual) return;
+  salaAtual = alvo;
+  if (cel.tipo === 'hall') { elSalaNome.textContent = 'Entrada'; elSalaFaixa.textContent = `Hall da exposição · ${salas.length} salas`; }
+  else if (cel.tipo === 'ranking') { elSalaNome.textContent = 'Ranking'; elSalaFaixa.textContent = 'Votação das obras favoritas'; }
+  else { elSalaNome.textContent = tituloSala(cel.sala); elSalaFaixa.textContent = subSala(cel.sala) + ` de ${salas.length}`; }
 }
 const mapaCanvas = document.querySelector('#mapa canvas'), mg = mapaCanvas.getContext('2d');
 // o mapa acompanha o formato da planta (ex.: 5 x 3 fica largo e baixo)
-const RT = ROWS + 1; // + linha do hall
-const MAPA_W = COLS >= RT ? 300 : Math.round(300 * COLS / RT);
-const MAPA_H = COLS >= RT ? Math.round(300 * RT / COLS) : 300;
+const MAPA_W = COLS >= ROWS ? 300 : Math.round(300 * COLS / ROWS);
+const MAPA_H = COLS >= ROWS ? Math.round(300 * ROWS / COLS) : 300;
 mapaCanvas.width = MAPA_W + 28; mapaCanvas.height = MAPA_H + 28;
 mapaCanvas.style.width = Math.round((MAPA_W + 28) / (COLS > 3 ? 1.55 : 2)) + 'px';
 mapaCanvas.style.height = 'auto';
 function mapaEscala() {
-  const pad = 14, esc = Math.min(MAPA_W / (COLS * W), MAPA_H / (RT * W));
+  const pad = 14, esc = Math.min(MAPA_W / (COLS * W), MAPA_H / (ROWS * W));
   return { esc, ox: pad, oy: pad, M: mapaCanvas.width, MH: mapaCanvas.height };
 }
-function paraMapa(x, z) { const { esc, ox, oy } = mapaEscala(); return [ox + (x + W / 2) * esc, oy + (-(ROWS - 1) * W - W / 2 - z) * -esc + 0]; }
+const X_ESQ = CMIN * W - W / 2, Z_TOPO = -RMAX * W - W / 2;
+function paraMapa(x, z) { const { esc, ox, oy } = mapaEscala(); return [ox + (x - X_ESQ) * esc, oy + (z - Z_TOPO) * esc]; }
 function desenharMapa() {
   const { esc, M, MH } = mapaEscala();
   mg.clearRect(0, 0, M, MH);
-  for (const s of salas) {
-    const [x, y] = paraMapa(s.cx - W / 2, s.cz + W / 2);
-    const [x2, y2] = paraMapa(s.cx + W / 2, s.cz - W / 2);
-    const X = Math.min(x, x2), Y = Math.min(y, y2), L = Math.abs(x2 - x);
-    mg.fillStyle = s === salaAtual ? 'rgba(244,239,232,.32)' : 'rgba(244,239,232,.1)';
-    mg.fillRect(X + 2, Y + 2, L - 4, L - 4);
-    mg.fillStyle = 'rgba(244,239,232,.85)'; mg.font = `600 ${Math.round(L * (s.codigo ? 0.3 : 0.22))}px Inter, sans-serif`;
-    mg.textAlign = 'center'; mg.textBaseline = 'middle'; mg.fillText(s.codigo || String(s.k + 1), X + L / 2, Y + L / 2);
-    mg.fillStyle = 'rgba(244,239,232,.35)';
-    if (s.paineis) for (const sx of [-1, 1]) { const [px, py] = paraMapa(s.cx + sx * PART_X, s.cz - PART_LEN / 2); mg.fillRect(px - 1.5, py, 3, PART_LEN * esc); }
-  }
-  { // hall
-    const [x, y] = paraMapa(HX - W / 2, HZ + W / 2), [x2, y2] = paraMapa(HX + W / 2, HZ - W / 2);
-    const X = Math.min(x, x2), Y = Math.min(y, y2), L = Math.abs(x2 - x);
-    mg.fillStyle = salaAtual === 'hall' ? 'rgba(217,182,122,.45)' : 'rgba(217,182,122,.22)';
-    mg.fillRect(X + 2, Y + 2, L - 4, L - 4);
-    mg.fillStyle = 'rgba(244,239,232,.9)'; mg.font = `600 ${Math.round(L * 0.2)}px Inter, sans-serif`;
-    mg.textAlign = 'center'; mg.textBaseline = 'middle'; mg.fillText('HALL', X + L / 2, Y + L / 2);
+  for (const cel of CELS.values()) {
+    const [x, y] = paraMapa(cel.cx - W / 2, cel.cz - W / 2);
+    const L = W * esc;
+    const ativo = cel.tipo === 'sala' ? cel.sala === salaAtual : cel.tipo === salaAtual;
+    if (cel.tipo === 'sala') mg.fillStyle = ativo ? 'rgba(244,239,232,.34)' : (cel.alaIdx % 2 ? 'rgba(160,196,214,.16)' : 'rgba(230,196,160,.16)');
+    else mg.fillStyle = ativo ? 'rgba(217,182,122,.5)' : 'rgba(217,182,122,.24)';
+    mg.fillRect(x + 2, y + 2, L - 4, L - 4);
+    const txt = cel.tipo === 'hall' ? 'HALL' : cel.tipo === 'ranking' ? '🏆' : (cel.sala.codigo || String(cel.sala.k + 1));
+    mg.fillStyle = 'rgba(244,239,232,.9)'; mg.font = `600 ${Math.round(L * (cel.tipo === 'sala' ? 0.3 : 0.22))}px Inter, sans-serif`;
+    mg.textAlign = 'center'; mg.textBaseline = 'middle'; mg.fillText(txt, x + L / 2, y + L / 2);
+    if (cel.tipo === 'sala') {
+      mg.fillStyle = 'rgba(244,239,232,.35)';
+      for (const p of cel.sala.paineis) { const [a, b] = paraMapa(p.x0, p.z0); mg.fillRect(a, b, Math.max(2, (p.x1 - p.x0) * esc), Math.max(2, (p.z1 - p.z0) * esc)); }
+    }
   }
   desenharPares();
   const [px, py] = paraMapa(jog.x, jog.z);
@@ -1043,13 +1039,13 @@ function desenharMapa() {
 document.getElementById('mapa').addEventListener('click', e => {
   const r = mapaCanvas.getBoundingClientRect(), { esc, ox, oy, M, MH } = mapaEscala();
   const mx = (e.clientX - r.left) / r.width * M, my = (e.clientY - r.top) / r.height * MH;
-  const x = (mx - ox) / esc - W / 2, z = -((ROWS - 1) * W + W / 2) + (my - oy) / esc;
-  const mc = Math.round(x / W), mr = Math.round(-z / W);
+  const x = X_ESQ + (mx - ox) / esc, z = Z_TOPO + (my - oy) / esc;
+  const cel = celEm(Math.round(x / W), Math.round(-z / W));
+  if (!cel) return;
   pararPasseio();
-  if (mc === HALL_C && mr === -1) { irPara(INICIO()); return; }
-  const s = salaEm(mc, mr);
-  if (!s) return;
-  irPara({ x: s.cx, z: s.cz + 3, yaw: 0, pitch: 0 });
+  if (cel.tipo === 'hall') irPara(INICIO());
+  else if (cel.tipo === 'ranking') irPara({ x: cel.cx, z: cel.cz + 7, yaw: 0, pitch: 0.04 });
+  else irPara({ x: cel.cx, z: cel.cz + 3, yaw: 0, pitch: 0 });
 });
 
 // ------------------------------------------------------------------
@@ -1076,6 +1072,7 @@ async function abrirDetalhe(i) {
   document.getElementById('dAut').textContent = inf.autor;
   document.getElementById('dDesc').textContent = inf.descricao;
   elDet.classList.add('aberta');
+  atualizarUIVotos();
   dImg.removeAttribute('src');
   let src = null;
   if (temImagem(OBRAS[i])) src = await urlGrande(i);
@@ -1353,6 +1350,7 @@ fontes.catch(() => {}).then(() => {
     const m = /^#obra-(\d+)$/.exec(location.hash);
     if (m && !b.dataset.usado) { const i = parseInt(m[1], 10) - 1; if (i >= 0 && i < N) irParaObra(i, true); }
     if (location.hash === '#apresentacao' && !b.dataset.usado) abrirSlides(0);
+    if (location.hash === '#professora' && !b.dataset.usado) setTimeout(abrirProfessora, 800);
     b.dataset.usado = '1';
   };
 });
@@ -1498,6 +1496,7 @@ async function iniciarOnline() {
     const j = await r.json();
     if (!j || !j.ws) return;
   } catch (_) { return; }
+  carregarVotos();
   conectarWS();
 }
 function conectarWS() {
@@ -1510,6 +1509,7 @@ function conectarWS() {
     let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
     if (m.t === 'oi') online.id = m.id;
     else if (m.t === 'todos' && m.p) aplicarPares(m.p);
+    else if (m.t === 'votos') { votos.disponivel = true; aplicarEstadoVotos(m, false); }
   };
   ws.onclose = () => {
     online.ligado = false; online.ws = null; aplicarPares({}); atualizarPainelOnline();
@@ -1520,5 +1520,224 @@ function conectarWS() {
 }
 iniciarOnline();
 
+// ------------------------------------------------------------------
+// Votação e ranking (precisa do servidor: exposicao.exe ou o site no Render)
+// ------------------------------------------------------------------
+const votos = { disponivel: false, aberta: false, top: [], total: 0, votantes: 0, meus: new Set(), max: 3 };
+const MEU_TOKEN = (() => {
+  try { const t = localStorage.getItem('galeria-votante'); if (t && /^[a-f0-9]{32}$/.test(t)) return t; } catch (_) {}
+  const b = new Uint8Array(16); crypto.getRandomValues(b);
+  const t = [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+  try { localStorage.setItem('galeria-votante', t); } catch (_) {}
+  return t;
+})();
+const elAviso = document.getElementById('aviso');
+function avisar(txt) {
+  elAviso.textContent = txt; elAviso.classList.add('visivel');
+  clearTimeout(avisar.t); avisar.t = setTimeout(() => elAviso.classList.remove('visivel'), 3800);
+}
+function aplicarEstadoVotos(e, comMeus) {
+  if (!e) return;
+  votos.aberta = !!e.aberta; votos.top = Array.isArray(e.top) ? e.top : []; votos.total = e.total || 0; votos.votantes = e.votantes || 0;
+  if (comMeus && Array.isArray(e.meus)) votos.meus = new Set(e.meus);
+  if (e.max) votos.max = e.max;
+  atualizarUIVotos();
+}
+async function carregarVotos() {
+  try {
+    const r = await fetch('api/votos?t=' + MEU_TOKEN, { cache: 'no-store' });
+    if (!r.ok) return;
+    votos.disponivel = true;
+    aplicarEstadoVotos(await r.json(), true);
+  } catch (_) {}
+}
+async function votar(i, voto) {
+  if (!votos.disponivel) return;
+  try {
+    const r = await fetch('api/votar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t: MEU_TOKEN, obra: i + 1, voto }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { if (j.estado) aplicarEstadoVotos(j.estado, true); avisar(j.erro || 'Não consegui registrar o voto.'); return; }
+    aplicarEstadoVotos(j, true);
+    const resta = votos.max - votos.meus.size;
+    avisar(voto ? `♥ Voto registrado! ${resta > 0 ? `Você ainda tem ${resta} ${resta === 1 ? 'voto' : 'votos'}.` : 'Você usou todos os seus votos.'}` : 'Voto retirado.');
+  } catch (_) { avisar('Sem conexão com o servidor.'); }
+}
+const elDVoto = document.getElementById('dVoto'), elDVotar = document.getElementById('dVotar'), elDVotoInfo = document.getElementById('dVotoInfo');
+const elFocoVotar = document.getElementById('focoVotar');
+function atualizarUIVotos() {
+  document.body.classList.toggle('com-votacao', votos.disponivel);
+  document.body.classList.toggle('votacao-aberta', votos.disponivel && votos.aberta);
+  // botão na obra aberta
+  if (modalAberto && atual >= 0) {
+    const ja = votos.meus.has(atual + 1);
+    elDVotar.disabled = !votos.aberta;
+    elDVotar.classList.toggle('votado', ja);
+    elDVotar.textContent = !votos.aberta ? 'Votação fechada' : ja ? '♥ Votado — tirar voto' : '♡ Votar nesta obra';
+    const pos = votos.top.findIndex(t => t[0] === atual + 1);
+    elDVotoInfo.textContent = votos.aberta ? `Seus votos: ${votos.meus.size} de ${votos.max}` + (pos >= 0 ? ` · ${pos + 1}º no ranking` : '') : (pos >= 0 ? `${pos + 1}º no ranking` : 'A votação abre durante a feira');
+  }
+  if (focoAtual >= 0) { const ja = votos.meus.has(focoAtual + 1); elFocoVotar.textContent = ja ? '♥' : '♡'; elFocoVotar.classList.toggle('votado', ja); }
+  if (elRank.classList.contains('aberta')) listarRanking();
+  desenharPlacarRanking();
+}
+elDVotar.onclick = () => { if (atual >= 0) votar(atual, !votos.meus.has(atual + 1)); };
+elFocoVotar.onclick = e => { e.stopPropagation(); if (focoAtual >= 0) votar(focoAtual, !votos.meus.has(focoAtual + 1)); };
+
+// painel do ranking
+const elRank = document.getElementById('rankPainel'), elRankLista = document.getElementById('rankLista'), elRankStatus = document.getElementById('rankStatus');
+function listarRanking() {
+  elRankStatus.textContent = (votos.aberta ? 'Votação aberta' : 'Votação fechada') + ` · ${votos.total} votos de ${votos.votantes} ${votos.votantes === 1 ? 'pessoa' : 'pessoas'}` + (votos.aberta ? ` · seus votos: ${votos.meus.size} de ${votos.max}` : '');
+  elRankLista.innerHTML = '';
+  if (!votos.top.length) { elRankLista.innerHTML = '<div class="vazio">Ainda não há votos.</div>'; return; }
+  votos.top.slice(0, 10).forEach(([obra, n], k) => {
+    const i = obra - 1; if (i < 0 || i >= N) return;
+    const b = document.createElement('button'); b.className = 'item';
+    b.innerHTML = '<span class="pos"></span><img alt=""><span class="txt"><b></b><small></small></span><span class="qtd"></span>';
+    b.querySelector('.pos').textContent = `${k + 1}º`;
+    const o = OBRAS[i] || {};
+    if (o.arquivo) b.querySelector('img').src = encodeURI(o.arquivo); else b.querySelector('img').remove();
+    b.querySelector('b').textContent = info(i).titulo;
+    b.querySelector('small').textContent = votos.meus.has(obra) ? '♥ você votou' : '';
+    b.querySelector('.qtd').textContent = `${n} ${n === 1 ? 'voto' : 'votos'}`;
+    b.onclick = () => { elRank.classList.remove('aberta'); irParaObra(i, true); };
+    elRankLista.appendChild(b);
+  });
+}
+document.getElementById('bRank').onclick = () => { listarRanking(); elRank.classList.add('aberta'); carregarVotos(); };
+elRank.querySelectorAll('[data-fechar-rank]').forEach(el => el.onclick = () => elRank.classList.remove('aberta'));
+document.getElementById('rankIr').onclick = () => { elRank.classList.remove('aberta'); pararPasseio(); irPara({ x: RANK.cx, z: RANK.cz + 7, yaw: 0, pitch: 0.04 }); };
+
+// painel da professora
+const elProf = document.getElementById('profPainel'), elProfSenha = document.getElementById('profSenha'), elProfMsg = document.getElementById('profMsg');
+let confirmarZerar = 0;
+async function acaoProfessora(acao) {
+  const senha = elProfSenha.value;
+  if (!senha) { elProfMsg.textContent = 'Digite a senha.'; return; }
+  if (acao === 'zerar' && Date.now() - confirmarZerar > 5000) { confirmarZerar = Date.now(); elProfMsg.textContent = 'Clique em "Zerar votos" de novo para confirmar (apaga todos os votos).'; return; }
+  elProfMsg.textContent = '…';
+  try {
+    const r = await fetch('api/admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ senha, acao }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { elProfMsg.textContent = j.erro || 'Erro.'; return; }
+    aplicarEstadoVotos(j, false);
+    elProfMsg.textContent = (j.aberta ? '✅ Votação ABERTA' : '⛔ Votação FECHADA') + ` · ${j.total} votos de ${j.votantes} pessoas` + (acao === 'zerar' ? ' · votos zerados' : '');
+  } catch (_) { elProfMsg.textContent = 'Sem conexão com o servidor.'; }
+}
+document.getElementById('profAbrir').onclick = () => acaoProfessora('abrir');
+document.getElementById('profFechar').onclick = () => acaoProfessora('fechar');
+document.getElementById('profZerar').onclick = () => acaoProfessora('zerar');
+document.getElementById('profStatus').onclick = () => acaoProfessora('status');
+elProf.querySelectorAll('[data-fechar-prof]').forEach(el => el.onclick = () => elProf.classList.remove('aberta'));
+function abrirProfessora() { if (!votos.disponivel) { avisar('O painel da professora funciona no site oficial da exposição.'); return; } elProfMsg.textContent = ''; elProf.classList.add('aberta'); setTimeout(() => elProfSenha.focus(), 50); }
+document.getElementById('linkProf').onclick = e => { e.preventDefault(); document.getElementById('entrada').classList.remove('aberta'); abrirProfessora(); };
+
+// ---------------- sala do ranking (3D) ----------------
+const PODIO = [];
+{
+  const { cx, cz } = RANK, zp = cz - W / 2 + T / 2 + 0.012;
+  const cores = [0xd4af37, 0xbfc5cc, 0xc47f43];
+  const lugares = [{ x: cx, w: 2.9, h: 2.4, y: 2.92 }, { x: cx - 5.8, w: 2.3, h: 2.0, y: 2.58 }, { x: cx + 5.8, w: 2.3, h: 2.0, y: 2.5 }];
+  lugares.forEach((l, k) => {
+    const g = new THREE.Group(); g.position.set(l.x, l.y, zp); scene.add(g); alvosRaio.push(g);
+    const borda = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 0.06), new THREE.MeshStandardMaterial({ color: cores[k], roughness: 0.35, metalness: 0.6 }));
+    const passe = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), matPasse);
+    const arte = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), matCarregando);
+    borda.position.z = 0.03; passe.position.z = 0.061; arte.position.z = 0.063;
+    for (const m of [borda, passe, arte]) { m.userData.podio = -1; g.add(m); }
+    const luz = new THREE.Mesh(geoLuz, matLuz); luz.scale.set(2.1, 1.8, 1); luz.position.set(l.x, l.y + 0.3, zp - 0.004); luz.raycast = semRaio; scene.add(luz);
+    // degrau do pódio
+    const alt = [0.62, 0.44, 0.3][k];
+    caixa(l.x - 1.7, l.x + 1.7, 0, alt, zp, zp + 1.3, new THREE.MeshStandardMaterial({ color: cores[k], roughness: 0.5, metalness: 0.3 }));
+    // placa com a posição
+    const cv = document.createElement('canvas'); cv.width = 640; cv.height = 200;
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+    const placa = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 0.72), new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false }));
+    placa.position.set(l.x, alt + 0.5, zp + 0.01); placa.raycast = semRaio; scene.add(placa);
+    PODIO.push({ ...l, k, g, borda, passe, arte, cv, tex, obra: 0, texArte: null });
+    ajustarPodio(PODIO[k], 0.75);
+  });
+}
+function ajustarPodio(p, aspecto) {
+  let w = p.w, h = p.w / aspecto; if (h > p.h) { h = p.h; w = p.h * aspecto; }
+  p.arte.scale.set(w, h, 1); p.passe.scale.set(w + 0.16, h + 0.16, 1); p.borda.scale.set(w + 0.3, h + 0.3, 1);
+}
+function desenharPlacaPodio(p, n) {
+  const g = p.cv.getContext('2d'), w = p.cv.width, h = p.cv.height;
+  g.clearRect(0, 0, w, h);
+  g.fillStyle = 'rgba(251,250,246,.96)'; g.beginPath(); g.roundRect(0, 0, w, h, 26); g.fill();
+  g.fillStyle = ['#b08a1e', '#7d858d', '#a0612c'][p.k]; g.font = `700 92px ${SERIF}`; g.textBaseline = 'middle'; g.textAlign = 'left';
+  g.fillText(`${p.k + 1}º`, 28, h / 2 + 4);
+  g.fillStyle = '#1f1c19'; g.font = `600 46px ${SERIF}`;
+  const tit = p.obra ? info(p.obra - 1).titulo : 'Aguardando votos';
+  caber(g, tit, w - 200, 46, `600 {}px ${SERIF}`); g.fillText(tit, 170, h / 2 - 22);
+  g.fillStyle = '#6a6158'; g.font = `500 34px ${SANS}`;
+  g.fillText(p.obra ? `${n} ${n === 1 ? 'voto' : 'votos'}` : 'Vote nas suas favoritas!', 170, h / 2 + 36);
+  p.tex.needsUpdate = true;
+}
+function atualizarPodio() {
+  PODIO.forEach((p, k) => {
+    const item = votos.top[k], obra = item ? item[0] : 0, n = item ? item[1] : 0;
+    for (const m of [p.borda, p.passe, p.arte]) m.userData.podio = obra ? obra - 1 : -1;
+    const mudou = obra !== p.obra;
+    p.obra = obra;
+    desenharPlacaPodio(p, n);
+    if (!mudou) return;
+    if (p.texArte) { p.texArte.dispose(); p.texArte = null; p.arte.material.dispose(); p.arte.material = matCarregando; }
+    if (!obra) { ajustarPodio(p, 0.75); return; }
+    const o = OBRAS[obra - 1];
+    if (!o || !o.arquivo) return;
+    loader.load(encodeURI(o.arquivo), tex => {
+      if (p.obra !== obra) { tex.dispose(); return; }
+      tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = ANISO;
+      p.texArte = tex; p.arte.material = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false });
+      ajustarPodio(p, tex.image.width / tex.image.height);
+    });
+  });
+}
+// placares na parede de entrada da sala do ranking
+let placarTop = null, placarInfo = null;
+function montarRanking() {
+  const { cx, cz } = RANK;
+  const t = textoParede([['RANKING DA EXPOSIÇÃO', `600 64px ${SANS}`, '#1f1c19', 92], ['As obras mais votadas pelos visitantes', `italic 500 66px ${SERIF}`, '#6a6158', 0]], 9, 1.3, { y0: 0.3 });
+  t.position.set(cx, 4.95, cz - W / 2 + T / 2 + 0.02); scene.add(t);
+  placarTop = painelTexto(6.8, 3.3, () => {}); placarTop.position.set(cx - 5.7, 2.35, cz + W / 2 - T / 2 - 0.015); placarTop.rotation.y = Math.PI;
+  placarInfo = painelTexto(6.8, 3.3, () => {}); placarInfo.position.set(cx + 5.7, 2.35, cz + W / 2 - T / 2 - 0.015); placarInfo.rotation.y = Math.PI;
+  desenharPlacarRanking();
+}
+function redesenhar(mesh, desenhar) {
+  const tex = mesh.material.map, cv = tex.image, g = cv.getContext('2d');
+  g.clearRect(0, 0, cv.width, cv.height); desenhar(g, cv.width, cv.height); tex.needsUpdate = true;
+}
+function desenharPlacarRanking() {
+  if (!placarTop) return;
+  atualizarPodio();
+  redesenhar(placarTop, (g, w, h) => {
+    g.fillStyle = 'rgba(43,69,65,.96)'; g.beginPath(); g.roundRect(0, 0, w, h, 30); g.fill();
+    g.fillStyle = '#d9b67a'; g.font = `600 58px ${SANS}`; g.textAlign = 'left'; g.textBaseline = 'middle';
+    g.fillText('TOP 10', 70, 90);
+    const lista = votos.top.slice(0, 10);
+    if (!lista.length) { g.fillStyle = '#f3ece0'; g.font = `italic 500 64px ${SERIF}`; g.fillText(votos.disponivel ? 'Ainda não há votos.' : 'O ranking aparece no site oficial da exposição.', 70, h / 2); return; }
+    const lh = (h - 190) / 10;
+    lista.forEach(([obra, n], k) => {
+      const y = 175 + k * lh + lh / 2;
+      g.fillStyle = k < 3 ? ['#e6c35c', '#d6dbe0', '#d99a62'][k] : '#d9b67a'; g.font = `700 ${Math.round(lh * 0.62)}px ${SANS}`; g.textAlign = 'left';
+      g.fillText(`${k + 1}º`, 70, y);
+      g.fillStyle = '#f3ece0'; caber(g, info(obra - 1).titulo, w - 520, Math.round(lh * 0.64), `500 {}px ${SERIF}`); g.fillText(info(obra - 1).titulo, 200, y);
+      g.fillStyle = '#d9b67a'; g.font = `600 ${Math.round(lh * 0.48)}px ${SANS}`; g.textAlign = 'right';
+      g.fillText(`${n} ${n === 1 ? 'voto' : 'votos'}`, w - 70, y);
+    });
+  });
+  redesenhar(placarInfo, (g, w, h) => {
+    g.fillStyle = '#1f1c19'; g.font = `600 104px ${SERIF}`; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    g.fillText('Como votar', 70, 150);
+    const st = !votos.disponivel ? 'Disponível no site oficial' : votos.aberta ? 'VOTAÇÃO ABERTA' : 'Votação fechada no momento';
+    g.fillStyle = votos.aberta ? '#2e7d4f' : '#a4552d'; g.font = `700 54px ${SANS}`; g.fillText(st, 70, 245);
+    const passos = [`Abra uma obra e toque em “♡ Votar nesta obra”`, `Cada pessoa tem ${votos.max} votos`, 'Pode trocar: toque de novo para tirar o voto', 'O ranking se atualiza sozinho, ao vivo'];
+    g.fillStyle = '#4a453f';
+    passos.forEach((p, k) => { caber(g, p, w - 140, 46, `400 {}px ${SANS}`); g.fillText(p, 70, 345 + k * 78); });
+    if (votos.disponivel) { g.fillStyle = '#8a8178'; g.font = `italic 500 42px ${SERIF}`; g.fillText(`${votos.total} votos de ${votos.votantes} ${votos.votantes === 1 ? 'pessoa' : 'pessoas'}`, 70, h - 50); }
+  });
+}
+
 // para testes
-window.__galeria = { jog, quadros, salas, irParaObra, abrirSlides, sl, COLS, ROWS, N, online, avatares };
+window.__galeria = { jog, quadros, salas, irParaObra, abrirSlides, sl, COLS, ROWS, N, online, avatares, votos, votar, abrirDetalhe };

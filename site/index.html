@@ -167,6 +167,44 @@
   #frases button:hover{background:rgba(255,255,255,.12)}
   #onFalou{position:fixed;left:50%;top:18px;transform:translate(-50%,-8px);opacity:0;transition:.25s;padding:8px 14px;border-radius:999px;font-size:13px;pointer-events:none;z-index:4}
   #onFalou.visivel{opacity:1;transform:translate(-50%,0)}
+
+  /* Votação e ranking */
+  #aviso{position:fixed;left:50%;top:70px;transform:translate(-50%,-8px);opacity:0;transition:.25s;padding:10px 16px;border-radius:999px;font-size:14px;font-weight:500;pointer-events:none;z-index:40;max-width:92vw;text-align:center}
+  #aviso.visivel{opacity:1;transform:translate(-50%,0)}
+  #bRank,#dVoto,#linkProf{display:none}
+  body.com-votacao #bRank{display:flex} body.com-votacao #dVoto{display:block} body.com-votacao #linkProf{display:inline}
+  #focoVotar{display:none;background:transparent!important;color:#f4efe8!important;border:1px solid rgba(255,255,255,.35);font-size:20px!important;padding:6px 12px!important;line-height:1}
+  #focoVotar.votado{color:#ff6b81!important;border-color:#ff6b81}
+  body.votacao-aberta #focoVotar{display:inline-block}
+  #dVoto{margin-top:22px}
+  #dVotar{width:100%;padding:13px;border-radius:10px;background:#f4efe8;color:var(--ink);font-weight:700;font-size:15px}
+  #dVotar.votado{background:#ff6b81;color:#fff}
+  #dVotar:disabled{opacity:.5;cursor:default}
+  #dVotoInfo{display:block;font-size:12px;opacity:.7;margin-top:8px;letter-spacing:.02em}
+  .modal2 .caixa{position:relative;width:100%;max-width:560px;max-height:min(86vh,760px);display:flex;flex-direction:column;background:var(--paper);border-radius:18px;box-shadow:0 30px 80px rgba(0,0,0,.35);overflow:hidden}
+  .modal2 header{padding:20px 22px 10px}
+  .modal2 h3{font-family:var(--serif);font-weight:600;font-size:28px;margin:0}
+  .modal2 .st{font-size:13px;color:var(--muted);margin-top:6px}
+  .modal2 .fechar{right:14px;top:14px;background:#e6dfd5;color:var(--ink)}
+  #rankLista{overflow:auto;padding:6px 12px 10px}
+  #rankLista .item{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:8px 10px;border-radius:12px}
+  #rankLista .item:hover{background:#ebe5dc}
+  #rankLista .pos{font-weight:700;font-size:18px;width:38px;flex:none;color:#a4552d}
+  #rankLista .item:nth-child(1) .pos{color:#b08a1e} #rankLista .item:nth-child(2) .pos{color:#7d858d} #rankLista .item:nth-child(3) .pos{color:#a0612c}
+  #rankLista img{width:48px;height:48px;object-fit:cover;border-radius:6px;flex:none;background:#ddd}
+  #rankLista .txt{flex:1;min-width:0} #rankLista b{display:block;font-family:var(--serif);font-size:18px}
+  #rankLista small{color:#ff4f6d;font-size:12px}
+  #rankLista .qtd{font-weight:600;font-size:14px;white-space:nowrap}
+  #rankLista .vazio{padding:24px 10px;color:var(--muted)}
+  .modal2 footer{padding:12px 20px 18px;border-top:1px solid #e6dfd5}
+  .modal2 footer button{width:100%;padding:12px;border-radius:10px;background:var(--ink);color:var(--paper);font-weight:600}
+  #profPainel .corpo{padding:6px 22px 22px}
+  #profPainel input{width:100%;padding:13px 14px;border-radius:10px;border:1px solid #d6cfc4;background:#fff;font:inherit;font-size:16px;user-select:text;-webkit-user-select:text;margin:8px 0 14px}
+  #profPainel .acoes{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  #profPainel .acoes button{padding:13px;border-radius:10px;font-weight:600;font-size:14px;border:1px solid #d6cfc4}
+  #profAbrir{background:#2e7d4f;color:#fff;border-color:#2e7d4f!important} #profFechar{background:#a4552d;color:#fff;border-color:#a4552d!important}
+  #profMsg{margin-top:14px;font-size:14px;min-height:20px}
+  #linkProf{color:var(--muted);font-size:12px;text-decoration:underline;margin-top:10px}
   @media (max-width:760px){
     #barra .rot{display:none}
     #barra button{padding:0 10px}
@@ -202,6 +240,7 @@
 
 <div id="foco" class="vidro">
   <div class="txt"><div class="num" id="focoNum"></div><div class="tit" id="focoTit"></div><div class="aut" id="focoAut"></div></div>
+  <button id="focoVotar" title="Votar nesta obra">♡</button>
   <button id="focoVer">Ver obra</button>
 </div>
 
@@ -210,6 +249,7 @@
   <button id="bBusca" title="Procurar obra ou aluno"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span class="rot">Obras</span></button>
   <button id="bTour" title="Visita automática"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"/></svg><span class="rot">Visita guiada</span></button>
   <button id="bProx" title="Próxima obra (N)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></button>
+  <button id="bRank" title="Ranking das obras mais votadas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/></svg><span class="rot">Ranking</span></button>
   <button id="bLoop" title="Apresentação em loop (tela cheia)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M10 8.5v5l4-2.5z" fill="currentColor"/><path d="M8 21h8"/></svg><span class="rot">Loop</span></button>
   <span class="sep"></span>
   <button id="bTela" title="Tela cheia"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
@@ -239,6 +279,7 @@
       <div class="so-toque"><b>Passar de obra</b>Botões ◀ ▶ na barra de baixo</div>
     </div>
     <div class="contagem" id="eCont"></div>
+    <a href="#" id="linkProf">Painel da professora (votação)</a>
   </div>
 </div>
 
@@ -255,6 +296,7 @@
       <div class="aut" id="dAut"></div>
       <div class="desc" style="opacity:.55;font-size:12px;margin-top:10px">Toque na imagem para ampliar</div>
       <div class="desc" id="dDesc"></div>
+      <div id="dVoto"><button id="dVotar">♡ Votar nesta obra</button><span id="dVotoInfo"></span></div>
       <div class="nav"><button id="dAnt">◀ Anterior</button><button id="dProx">Próxima ▶</button></div>
     </div>
   </div>
@@ -275,6 +317,38 @@
     <button id="sProx" title="Próxima (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></button>
   </div>
   <div class="prog" id="sProg"></div>
+</div>
+
+<div id="aviso" class="vidro"></div>
+
+<!-- Ranking -->
+<div id="rankPainel" class="tela modal2">
+  <div class="fundo" data-fechar-rank></div>
+  <div class="caixa">
+    <button class="fechar" data-fechar-rank aria-label="Fechar">×</button>
+    <header><h3>🏆 Ranking</h3><div class="st" id="rankStatus"></div></header>
+    <div id="rankLista"></div>
+    <footer><button id="rankIr">Ir até a sala do ranking</button></footer>
+  </div>
+</div>
+
+<!-- Painel da professora -->
+<div id="profPainel" class="tela modal2">
+  <div class="fundo" data-fechar-prof></div>
+  <div class="caixa">
+    <button class="fechar" data-fechar-prof aria-label="Fechar">×</button>
+    <header><h3>Painel da professora</h3><div class="st">Abra a votação para os visitantes votarem nas obras favoritas.</div></header>
+    <div class="corpo">
+      <input id="profSenha" type="password" placeholder="Senha" autocomplete="current-password">
+      <div class="acoes">
+        <button id="profAbrir">Abrir votação</button>
+        <button id="profFechar">Encerrar votação</button>
+        <button id="profStatus">Ver situação</button>
+        <button id="profZerar">Zerar votos</button>
+      </div>
+      <div id="profMsg"></div>
+    </div>
+  </div>
 </div>
 
 <!-- Busca -->
